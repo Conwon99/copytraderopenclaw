@@ -1,0 +1,1 @@
+# migrations will be created via `prisma migrate dev` and applied via `prisma migrate deploy`

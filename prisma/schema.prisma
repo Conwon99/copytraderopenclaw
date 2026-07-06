@@ -1,0 +1,226 @@
+// Dashboard DB schema (copy of skill schema; separate deploy)
+
+generator client {
+  provider = "prisma-client"
+  // Generate to workspace-owned folder and use Prisma Client Engine + adapter.
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model LeaderboardScan {
+  id             String   @id @default(cuid())
+  source         String
+  scannedAt      DateTime
+  walletCount    Int
+  lookbackDays   Int
+  rawSummaryJson String
+}
+
+model WalletProfile {
+  id                    String   @id @default(cuid())
+  address               String   @unique
+  label                 String?
+  sourceRank            Int?
+  status                String
+  roi30d                Float?
+  consistencyScore      Float?
+  copyabilityScore      Float?
+  oneHitWonderPenalty   Float?
+  globalScore           Float?
+  bestCategory          String?
+  categoryStrengthsJson String
+  averageTradeSize      Float?
+  tradeCount30d         Int?
+  resolvedTradeCount30d Int?
+  winRate30d            Float?
+  averageLiquidity      Float?
+  averageSpread         Float?
+  averageEntryTiming    Float?
+  copyabilityNotes      String
+  riskNotes             String
+  lastScannedAt         DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  observedTrades ObservedTrade[]
+}
+
+model ObservedTrade {
+  id               String   @id @default(cuid())
+  walletAddress    String
+  marketId         String
+  conditionId      String?
+  marketQuestion   String
+  marketCategory   String?
+  outcome          String?
+  side             String
+  walletEntryPrice Float?
+  detectedPrice    Float?
+  size             Float?
+  timestamp        DateTime
+  rawTradeJson     String
+  createdAt        DateTime @default(now())
+
+  wallet    WalletProfile     @relation(fields: [walletAddress], references: [address])
+  decisions DecisionJournal[]
+
+  @@index([walletAddress])
+  @@index([marketId])
+}
+
+model MarketSnapshot {
+  id              String   @id @default(cuid())
+  marketId         String
+  conditionId      String?
+  question         String
+  category         String?
+  yesPrice         Float?
+  noPrice          Float?
+  bestBid          Float?
+  bestAsk          Float?
+  spread           Float?
+  liquidity        Float?
+  volume           Float?
+  timeToResolution Int?
+  collectedAt      DateTime
+  rawMarketJson    String
+
+  @@index([marketId])
+}
+
+model DecisionJournal {
+  id                    String   @id @default(cuid())
+  observedTradeId       String
+  walletAddress         String
+  marketId              String
+  decision              String
+  copyScore             Float
+  confidence            Float
+  reasonsJson           String
+  risksJson             String
+  walletQualityScore    Float
+  roiScore              Float
+  consistencyScore      Float
+  copyabilityScore      Float
+  categoryFitScore      Float
+  entryTimingScore      Float
+  spreadScore           Float
+  liquidityScore        Float
+  thesisScore           Float
+  simulatedPositionSize Float?
+  createdAt             DateTime @default(now())
+
+  observedTrade  ObservedTrade   @relation(fields: [observedTradeId], references: [id])
+  paperTrade     PaperTrade?
+  outcomeReviews OutcomeReview[]
+
+  @@index([walletAddress])
+  @@index([marketId])
+}
+
+model PaperTrade {
+  id                   String   @id @default(cuid())
+  decisionJournalId     String   @unique
+  walletAddress         String
+  marketId              String
+  outcome               String?
+  side                  String
+  entryPrice            Float
+  currentPrice          Float?
+  simulatedPositionSize Float
+  unrealizedPnl         Float?
+  realizedPnl           Float?
+  status                String
+  openedAt              DateTime
+  closedAt              DateTime?
+  resolvedAt            DateTime?
+
+  decisionJournal DecisionJournal @relation(fields: [decisionJournalId], references: [id])
+  pnlSnapshots    PnlSnapshot[]
+  outcomeReviews  OutcomeReview[]
+
+  @@index([walletAddress])
+  @@index([marketId])
+}
+
+model PnlSnapshot {
+  id           String   @id @default(cuid())
+  paperTradeId String
+  price        Float
+  pnl          Float
+  collectedAt  DateTime
+
+  paperTrade PaperTrade @relation(fields: [paperTradeId], references: [id])
+
+  @@index([paperTradeId])
+}
+
+model OutcomeReview {
+  id               String   @id @default(cuid())
+  decisionJournalId String
+  paperTradeId     String
+  reviewTime       DateTime
+  priceAfter1h     Float?
+  priceAfter6h     Float?
+  priceAfter24h    Float?
+  finalOutcome     String?
+  simulatedPnl     Float?
+  wasDecisionGood  Boolean?
+  lessonsJson      String
+  createdAt        DateTime @default(now())
+
+  decisionJournal DecisionJournal @relation(fields: [decisionJournalId], references: [id])
+  paperTrade      PaperTrade      @relation(fields: [paperTradeId], references: [id])
+
+  @@index([paperTradeId])
+}
+
+model RuleSet {
+  id        String   @id @default(cuid())
+  version   Int
+  active    Boolean
+  rulesJson String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  oldChanges RuleChange[] @relation("oldRuleSet")
+  newChanges RuleChange[] @relation("newRuleSet")
+
+  @@index([active])
+}
+
+model RuleChange {
+  id              String   @id @default(cuid())
+  oldRuleSetId    String
+  newRuleSetId    String
+  changedBy       String
+  reason          String
+  evidenceSummary String
+  beforeJson      String
+  afterJson       String
+  createdAt       DateTime @default(now())
+
+  oldRuleSet RuleSet @relation("oldRuleSet", fields: [oldRuleSetId], references: [id])
+  newRuleSet RuleSet @relation("newRuleSet", fields: [newRuleSetId], references: [id])
+}
+
+model DailyReport {
+  id              String   @id @default(cuid())
+  date            String   @unique
+  paperPnl        Float
+  winRate         Float
+  openPositions   Int
+  newSignals      Int
+  copiedSignals   Int
+  watchedSignals  Int
+  skippedSignals  Int
+  bestWalletsJson String
+  worstWalletsJson String
+  ruleChangesJson String
+  summary         String
+  sentToChannel   Boolean
+  createdAt       DateTime @default(now())
+}
